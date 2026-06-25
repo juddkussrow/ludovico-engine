@@ -1,0 +1,10 @@
+{
+  "channel": "@octopusinc_",
+  "site_repo": "juddkussrow/ludovico",
+  "site_title": "Ludovico",
+  "vision_model": "google/gemini-2.5-flash",
+  "max_frames": 20,
+  "max_new_per_run": 25,
+  "schedule_hour": 9,
+  "playlists": {}
+}
