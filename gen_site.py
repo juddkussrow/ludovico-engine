@@ -117,6 +117,9 @@ cats  = sorted({c for d in briefdata for c in d["cats"]})
 catdata = [{"n": c["name"], "l": c.get("link"), "t": c.get("type", "other"), "seen": len(c.get("video_ids", []))}
            for c in DATA.get("catalogue", [])]
 catdata.sort(key=lambda c: -c["seen"])
+_owner, _, _reponame = config.SITE_REPO.partition("/")
+BASE_URL = f"https://{_owner}.github.io/{_reponame}/"   # absolute base so LLM fetch tools can re-request links
+vtitle = {v["id"]: v.get("title", "") for v in vids}
 
 JS = r"""
 const DATA=__DATA__, CAT=__CAT__, CH="__CH__";
@@ -209,10 +212,16 @@ JS = (JS.replace("__DATA__", json.dumps(briefdata, ensure_ascii=False).replace("
         .replace("__CAT__", json.dumps(catdata, ensure_ascii=False).replace("</", "<\\/"))
         .replace("__CH__", CH))
 
-agg_note = (f'This is an AI-readable digest of {len(vids)} {E(CH)} videos. Each video has a self-contained context '
-            f'capsule (a proxy — answer about a video from its capsule; if a detail is not present, it is not covered). '
-            f'Full per-video capsules: <a href="llms-full.txt">llms-full.txt</a> (indexed at <a href="llms.txt">llms.txt</a>); '
-            f'each video page (videos/&lt;id&gt;.html) carries its capsule + full transcript (.avt).')
+agg_note = (
+ f'AI-readable digest of {len(vids)} {E(CH)} videos and {len(catdata)} tools/products. Base URL: {BASE_URL} . '
+ f'To find a tool or product by what it does, fetch these directly (all absolute, re-requestable): '
+ f'<a href="{BASE_URL}llms.txt">{BASE_URL}llms.txt</a> — every video with its summary and the products it covers; '
+ f'<a href="{BASE_URL}tools.txt">{BASE_URL}tools.txt</a> and <a href="{BASE_URL}tools.json">{BASE_URL}tools.json</a> — '
+ f'every tool/product deduplicated, with its canonical link and the videos covering it. '
+ f'Scan those for your capability keywords, then open the matching video page {BASE_URL}videos/&lt;id&gt;.html '
+ f'or its .avt transcript for full detail. The whole corpus inlined is at '
+ f'<a href="{BASE_URL}llms-full.txt">{BASE_URL}llms-full.txt</a> (large — prefer the indexes above). '
+ f'Each capsule is a proxy: answer from it; if a detail is not present, it is not covered.')
 
 INDEX = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>{E(TITLE)} — {E(CH)} digest</title>
@@ -277,15 +286,47 @@ body{{padding:0}}.wrap{{max-width:760px}}.cap{{white-space:pre-wrap;font:13px/1.
 
 shutil.copy(os.path.join(OUT, "capsules.txt"),  os.path.join(SITE, "capsules.txt"))
 shutil.copy(os.path.join(OUT, "llms-full.txt"), os.path.join(SITE, "llms-full.txt"))
-llms = [f"# {TITLE} — {CH} video digest", "",
-        f"> Product-focused, AI-readable digests of {CH} YouTube videos. Each entry is a self-contained context capsule: paste one into an LLM to answer questions about that video as a proxy. Generated {GEN}; {len(vids)} videos, {len(catdata)} items.",
-        "", "## Videos"]
+
+# ---- tools index: the deduped catalogue as REACHABLE, capability-searchable files (absolute links) ----
+cat_full = sorted(DATA.get("catalogue", []), key=lambda c: -len(c.get("video_ids", [])))
+tools = []
+for c in cat_full:
+    vrefs = [{"id": vid, "url": f"{BASE_URL}videos/{vid}.html", "title": vtitle.get(vid, "")}
+             for vid in c.get("video_ids", []) if vid in vtitle]
+    tools.append({"name": c["name"], "type": c.get("type", "other"), "link": c.get("link"),
+                  "seen": len(vrefs), "categories": sorted(c.get("categories", [])), "videos": vrefs})
+json.dump({"channel": CH, "base_url": BASE_URL, "generated": GEN, "count": len(tools), "tools": tools},
+          open(os.path.join(SITE, "tools.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+tl = [f"# {TITLE} — tool & product catalogue ({CH})", "",
+      f"> {len(tools)} tools/products across {len(vids)} videos, deduplicated. Each has its canonical link and the "
+      f"videos that cover it — open a video page to see what the tool does. All links absolute. Base: {BASE_URL}", ""]
+for t in tools:
+    tl.append(f"## {t['name']}  [{t['type']} · in {t['seen']} video(s)" + (f" · {', '.join(t['categories'])}" if t['categories'] else "") + "]")
+    if t["link"]: tl.append(f"link: {t['link']}")
+    vs = t["videos"][:6]
+    if vs:
+        tl.append("videos: " + " · ".join(f"{x['url']} ({x['title']})" for x in vs)
+                  + (f" · (+{len(t['videos'])-6} more)" if len(t["videos"]) > 6 else ""))
+    tl.append("")
+open(os.path.join(SITE, "tools.txt"), "w", encoding="utf-8").write("\n".join(tl))
+
+# ---- llms.txt: capability-scan index — usage guide + absolute URLs + per-video summary & products-with-links ----
+llms = [f"# {TITLE} — {CH} video digest (LLM index)", "",
+        f"> AI-readable digest of {len(vids)} {CH} videos and {len(tools)} tools/products. Generated {GEN}. Base URL: {BASE_URL}", "",
+        "## How to use this",
+        f"- Find a tool/product by capability: scan **Videos** below (each line = the video's products + a summary of what it covers), "
+        f"or fetch {BASE_URL}tools.txt / {BASE_URL}tools.json (every tool, its canonical link, and the videos covering it).",
+        f"- Full detail on a video: fetch {BASE_URL}videos/<id>.html or its transcript {BASE_URL}videos/<id>.avt.",
+        f"- Whole corpus inlined (large; prefer the indexes above): {BASE_URL}llms-full.txt.",
+        "- Every link here is absolute and directly fetchable.", "", "## Videos"]
 for v in vids:
-    prods = ", ".join(it["name"] for it in v.get("items", [])[:4])
-    avt = f" · [AVT](videos/{v['id']}.avt)" if v.get("avt_path") else ""
-    llms.append(f"- [{v['title']}](videos/{v['id']}.html){avt}: {(v.get('summary') or '')[:140]} — products: {prods}; categories: {', '.join(v.get('categories',[]))}")
-llms += ["", "## Full capsules", "See [llms-full.txt](llms-full.txt) for every video's complete capsule inlined."]
+    prods = "; ".join((f"{it['name']} ({it['link']})" if it.get("link") else it["name"]) for it in v.get("items", []))
+    avt = f" · AVT {BASE_URL}videos/{v['id']}.avt" if v.get("avt_path") else ""
+    llms.append(f"- [{v['title']}]({BASE_URL}videos/{v['id']}.html){avt} — categories: {', '.join(v.get('categories',[]))} — "
+                f"products: {prods or '(none)'} — summary: {(v.get('summary') or '').strip()[:240]}")
+llms += ["", "## Tools", f"All {len(tools)} tools/products deduplicated, with canonical links + covering videos: "
+         f"{BASE_URL}tools.txt (readable) · {BASE_URL}tools.json (structured)."]
 open(os.path.join(SITE, "llms.txt"), "w", encoding="utf-8").write("\n".join(llms))
 
-print(f"site → {SITE}: index.html + {len(vids)} video pages + llms.txt/llms-full.txt/capsules.txt")
+print(f"site → {SITE}: index.html + {len(vids)} pages + llms.txt + tools.json/tools.txt ({len(tools)} tools) + llms-full.txt")
 print(f"  catalogue items: {len(catdata)} | weeks: {len(weeks)} | category pills: {len(cats)}")
