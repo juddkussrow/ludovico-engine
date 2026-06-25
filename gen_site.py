@@ -12,10 +12,14 @@ TITLE = config.SITE_TITLE
 GEN  = datetime.date.today().isoformat()
 os.makedirs(os.path.join(SITE, "videos"), exist_ok=True)
 os.makedirs(os.path.join(SITE, "assets"), exist_ok=True)
-logo = next((p for p in (os.path.join(ROOT, "assets", "ludovico.png"),
-                         os.path.join(ROOT, "..", "assets", "ludovico.png")) if os.path.exists(p)), None)
-if logo:
-    shutil.copy(logo, os.path.join(SITE, "assets", "ludovico.png"))
+_asset_dirs = (os.path.join(ROOT, "assets"), os.path.join(ROOT, "..", "assets"))
+for _fn in ("ludovico.png", "favicon.png", "apple-touch-icon.png"):
+    _src = next((os.path.join(d, _fn) for d in _asset_dirs if os.path.exists(os.path.join(d, _fn))), None)
+    if _src:
+        shutil.copy(_src, os.path.join(SITE, "assets", _fn))
+_fav = os.path.join(SITE, "assets", "favicon.png")            # fallback so the link never 404s: logo doubles as favicon
+if not os.path.exists(_fav) and os.path.exists(os.path.join(SITE, "assets", "ludovico.png")):
+    shutil.copy(os.path.join(SITE, "assets", "ludovico.png"), _fav)
 
 E = lambda s: html.escape(s or "", quote=True)
 vids = [v for v in DATA["videos"].values() if v.get("capsule")]
@@ -184,10 +188,11 @@ function catCard(c){const link=c.l;const head=link?`<div class=cname><a href="${
 function saveCat(btn){const card=btn.closest('.flip'),key=card.dataset.name,r=card.querySelector('.erow');
  CE[key]={n:r.querySelector('.en').value.trim()||key,l:r.querySelector('.eu').value.trim()||null,t:r.querySelector('.et').value};
  saveCE();dirty();renderC();}
-function renderC(reset){if(reset!==false)shownC=48;const out=filteredC();
+const psC=()=>{const v=$('psc').value;return v=='doom'?24:parseInt(v);};
+function renderC(reset){if(reset!==false)shownC=psC();const out=filteredC();
  $('cntc').textContent=out.length+' / '+CAT.length+' items';
  const slice=out.slice(0,shownC);$('catgrid').innerHTML=slice.map(catCard).join('')||'<p style="color:var(--sub)">No items match.</p>';
- pager('catgrid','pagerc',out.length-slice.length,48,false,()=>{shownC+=48;renderC(false);});}
+ pager('catgrid','pagerc',out.length-slice.length,psC(),$('psc').value=='doom',()=>{shownC+=psC();renderC(false);},o=>{shownC+=24;renderC(false);});}
 // ---- shared ----
 function flip(el){const c=el.closest('.flip');const on=!c.classList.contains('flipped');c.classList.toggle('flipped',on);
  const fi=c.querySelector('.fi'),bk=c.querySelector('.bk');fi.style.minHeight=on?bk.scrollHeight+'px':'';}
@@ -211,6 +216,7 @@ agg_note = (f'This is an AI-readable digest of {len(vids)} {E(CH)} videos. Each 
 
 INDEX = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>{E(TITLE)} — {E(CH)} digest</title>
+<link rel="icon" type="image/png" href="assets/favicon.png"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="alternate" type="text/markdown" href="llms.txt"><style>{CSS}</style></head><body><div class=wrap>
 <header><div class=brand><img src="assets/ludovico.png" alt="{E(TITLE)}">
 <div><h1>{E(TITLE)}</h1><div class=tag>product-focused digest of {E(CH)} · {len(vids)} videos · {len(catdata)} items</div></div>
@@ -230,6 +236,7 @@ INDEX = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 <div id=catalogue class=hide>
 <div class=controls>
 <input id=qc class=q placeholder="Search the catalogue…" oninput=renderC()>
+<select id=psc onchange=renderC() title="page size"><option value=25>25 / page</option><option value=50>50 / page</option><option value=100>100 / page</option><option value=doom>Doom ∞</option></select>
 <span class=count id=cntc></span></div>
 <div class=pills id=typepills>{''.join(f'<button class="pill tp" data-t="{t}" onclick="toggletype(this)">{t}</button>' for t in ["software","hardware","other"])}</div>
 <div class=catgrid id=catgrid></div><div class=pager id=pagerc></div>
@@ -257,6 +264,7 @@ for v in vids:
         for it in v.get("items", []))
     page = f"""<!doctype html><html lang=en><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>{E(v['title'])} — {E(TITLE)}</title>
+<link rel="icon" type="image/png" href="../assets/favicon.png"><link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
 <style>{CSS}
 body{{padding:0}}.wrap{{max-width:760px}}.cap{{white-space:pre-wrap;font:13px/1.5 var(--mono);background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--body)}}</style></head>
 <body><div class=wrap><header><div class=brand><a href="../index.html"><img src="../assets/ludovico.png" alt="{E(TITLE)}"></a>
