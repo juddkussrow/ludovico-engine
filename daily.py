@@ -50,12 +50,21 @@ def publish(msg):
     subprocess.run(["git", "-C", SITE, "add", "-A"])
     r = subprocess.run(["git", "-C", SITE, "-c", "user.email=bot@local", "-c", "user.name=ludovico",
                         "commit", "-q", "-m", msg])
-    if r.returncode == 0:
-        subprocess.run(["git", "-C", SITE, "push", "-q",
-                        f"https://x-access-token:{tok}@{GIT_REMOTE}", "main"], check=True)
+    if r.returncode != 0:
+        print("  (nothing to commit)"); return
+    # Push with the token supplied via a credential helper reading $GITHUB_TOKEN from the env —
+    # never in argv or the remote URL, so a failed push can't leak it into the log. Errors are scrubbed.
+    helper = 'credential.helper=!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f'
+    # `credential.helper=` first RESETS the list (so a stale osxkeychain/cache entry can't shadow us),
+    # then our inline helper supplies the current token from the env.
+    p = subprocess.run(["git", "-C", SITE, "-c", "credential.helper=", "-c", helper,
+                        "push", "-q", f"https://{GIT_REMOTE}", "main"],
+                       env={**os.environ, "GITHUB_TOKEN": tok}, capture_output=True, text=True)
+    if p.returncode == 0:
         print("  ✔ pushed")
     else:
-        print("  (nothing to commit)")
+        err = (p.stderr or p.stdout or "").replace(tok, "***") if tok else (p.stderr or "")
+        print(f"  ✗ push failed (rc={p.returncode}) — likely an expired/invalid GITHUB_TOKEN: {err.strip()[-200:]}")
 
 def main():
     dry = "--dry-run" in sys.argv
